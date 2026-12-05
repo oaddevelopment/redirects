@@ -1,10 +1,10 @@
 {
   "redirects": [
     {
-      "id": "jwb",
+      "id": "jwbaek",
       "label": "백종훈 작가",
       "pageTitle": "jwb | QR 리디렉션",
-      "url": "https://example.com/event"
+      "url": "https://oaddevelopment.github.io/web-links/jwbaek/"
     }
   ]
 }
