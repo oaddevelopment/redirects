@@ -1,0 +1,10 @@
+{
+  "redirects": [
+    {
+      "id": "jwb",
+      "label": "백종훈 작가",
+      "pageTitle": "jwb | QR 리디렉션",
+      "url": "https://example.com/event"
+    }
+  ]
+}

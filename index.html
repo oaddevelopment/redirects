@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR 리디렉션</title>
+  <script>
+    if (new URLSearchParams(window.location.search).has("id")) {
+      document.documentElement.classList.add("redirect-mode");
+    }
+  </script>
+  <style>
+    .redirect-mode #dashboard {
+      display: none;
+    }
+
+    .redirect-mode body {
+      display: grid;
+      min-height: 100vh;
+      margin: 0;
+      place-items: center;
+    }
+
+    #redirect-view {
+      display: none;
+    }
+
+    .redirect-mode #redirect-view {
+      display: block;
+      text-align: center;
+    }
+
+    .spinner {
+      width: 1.5rem;
+      height: 1.5rem;
+      margin: 0 auto;
+      border: 3px solid #ccc;
+      border-top-color: #222;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main id="dashboard">
+    <h1>QR 리디렉션 목록</h1>
+    <p>새 항목은 <code>redirects.json</code>에 추가하세요.</p>
+    <p id="dashboard-message" role="status"></p>
+    <div id="redirect-list"></div>
+  </main>
+
+  <main id="redirect-view" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="redirect-message"></p>
+  </main>
+
+  <script>
+    const qrLibraryUrl =
+      "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js";
+
+    function loadQrLibrary() {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = qrLibraryUrl;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("QR 생성 라이브러리를 불러오지 못했습니다."));
+        document.head.appendChild(script);
+      });
+    }
+
+    async function readRedirects() {
+      const response = await fetch("./redirects.json");
+      if (!response.ok) {
+        throw new Error("redirects.json을 불러오지 못했습니다.");
+      }
+
+      const data = await response.json();
+      if (!data || !Array.isArray(data.redirects)) {
+        throw new Error("redirects.json에는 redirects 배열이 필요합니다.");
+      }
+
+      const ids = new Set();
+      return data.redirects.map((item) => {
+        if (!item || typeof item.id !== "string" || !item.id.trim()) {
+          throw new Error("각 항목에 비어 있지 않은 id가 필요합니다.");
+        }
+        if (ids.has(item.id)) {
+          throw new Error(`중복된 id가 있습니다: ${item.id}`);
+        }
+        ids.add(item.id);
+
+        if (typeof item.label !== "string" || !item.label.trim()) {
+          throw new Error(`${item.id} 항목에 label이 필요합니다.`);
+        }
+
+        const pageTitle = item.pageTitle === undefined
+          ? "QR 리디렉션"
+          : item.pageTitle;
+        if (typeof pageTitle !== "string" || !pageTitle.trim()) {
+          throw new Error(`${item.id} 항목의 pageTitle은 비어 있지 않은 문자열이어야 합니다.`);
+        }
+
+        let destination;
+        try {
+          destination = new URL(item.url);
+        } catch {
+          throw new Error(`${item.id} 항목의 url이 올바르지 않습니다.`);
+        }
+        if (destination.protocol !== "http:" && destination.protocol !== "https:") {
+          throw new Error(`${item.id} 항목의 url은 http 또는 https 주소여야 합니다.`);
+        }
+
+        return {
+          id: item.id,
+          label: item.label,
+          pageTitle: pageTitle.trim(),
+          url: destination.href
+        };
+      });
+    }
+
+    function makeQrUrl(id) {
+      const url = new URL(window.location.href);
+      url.search = "";
+      url.hash = "";
+      url.searchParams.set("id", id);
+      return url.href;
+    }
+
+    function renderRedirectItem(item) {
+      const article = document.createElement("article");
+      const heading = document.createElement("h2");
+      heading.textContent = item.label;
+
+      const destination = document.createElement("p");
+      destination.textContent = item.url;
+
+      const qrContainer = document.createElement("div");
+      const download = document.createElement("a");
+      download.textContent = "QR 코드 PNG 다운로드";
+      download.download = `qr-${item.id}.png`;
+
+      article.append(heading, destination, qrContainer, download);
+      document.getElementById("redirect-list").appendChild(article);
+
+      new window.QRCode(qrContainer, {
+        text: makeQrUrl(item.id),
+        width: 192,
+        height: 192
+      });
+
+      const qrImage = qrContainer.querySelector("canvas, img");
+      if (!qrImage) {
+        throw new Error(`${item.id} 항목의 QR 코드를 만들지 못했습니다.`);
+      }
+      download.href = qrImage.tagName === "CANVAS"
+        ? qrImage.toDataURL("image/png")
+        : qrImage.src;
+    }
+
+    async function start() {
+      const redirectId = new URLSearchParams(window.location.search).get("id");
+      const message = document.getElementById(
+        redirectId === null ? "dashboard-message" : "redirect-message"
+      );
+
+      try {
+        const redirects = await readRedirects();
+
+        if (redirectId !== null) {
+          const item = redirects.find((entry) => entry.id === redirectId);
+          if (!item) {
+            throw new Error("리디렉션 정보를 찾을 수 없습니다.");
+          }
+
+          document.title = item.pageTitle;
+          message.textContent = `${item.label}으로 리디렉션 중...`;
+          window.setTimeout(() => window.location.replace(item.url), 800);
+          return;
+        }
+
+        if (redirects.length === 0) {
+          message.textContent = "redirects.json에 리디렉션 항목을 추가하세요.";
+          return;
+        }
+
+        await loadQrLibrary();
+        redirects.forEach(renderRedirectItem);
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>
